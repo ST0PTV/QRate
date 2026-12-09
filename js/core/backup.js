@@ -55,6 +55,16 @@ export function inventoryCsv(data) {
   return '﻿' + [head, ...rows].map(r => r.map(cell).join(';')).join('\r\n') + '\r\n';
 }
 
+// Ein Foto laden, bei Fehler einmal nach kurzer Pause erneut (Funkloch, Handy kurz gesperrt).
+// Klappt es zweimal nicht, gilt das Foto als fehlend.
+async function loadTwice(load, path, pause = 800) {
+  for (let n = 0; n < 2; n++) {
+    try { const b = await load(path); if (b) return b; } catch { /* gleich nochmal */ }
+    if (n === 0) await new Promise(r => setTimeout(r, pause));
+  }
+  return null;
+}
+
 // ZIP: sicherung.json, inventar.csv, fotos/<pfad>. load(path) liefert den Blob; Fehler landen in fehlende-fotos.txt.
 export async function backupZip(data, householdName, load, onProgress = () => {}) {
   const files = [
@@ -68,7 +78,7 @@ export async function backupZip(data, householdName, load, onProgress = () => {}
   const worker = async () => {
     while (next < paths.length) {
       const i = next++;
-      try { blobs[i] = await load(paths[i]); } catch { blobs[i] = null; }
+      blobs[i] = await loadTwice(load, paths[i]);
       onProgress(++done, paths.length);
     }
   };

@@ -18,6 +18,9 @@ const ERRORS = {
   storage_full: 'Der Fotospeicher der App ist gerade voll. Bitte später erneut versuchen.',
   clipboard_unavailable: 'Dieser Browser gibt die Zwischenablage nicht frei. Bitte in das Feld tippen, lange drücken und „Einfügen“ wählen.',
   clipboard_empty: 'In der Zwischenablage ist kein Bild. Erst lange auf den Gegenstand drücken und „Auswahl kopieren“ wählen.',
+  share_blocked: 'Das Teilen-Menü wurde blockiert. Bitte noch einmal auf „Sicherung speichern“ tippen.',
+  zip_too_many: 'Zu viele Dateien für eine ZIP-Sicherung. Bitte „Nur Daten (JSON)“ nutzen.',
+  zip_too_big: 'Die Fotos sind zusammen zu groß für eine ZIP-Datei (über 4 GB). Bitte „Nur Daten (JSON)“ nutzen.',
   photo_unreadable: 'Das Bild ließ sich nicht lesen. Bitte ein anderes Foto wählen.',
   'exceeded the maximum allowed size': 'Das Foto ist zu groß.',
   'Failed to fetch': 'Keine Verbindung. Bitte später erneut versuchen.'

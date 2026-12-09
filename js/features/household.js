@@ -4,12 +4,13 @@ import { members, createInvite, setMemberStatus, renameHousehold, auth, borrower
 import { backupJson, backupZip } from '../core/backup.js';
 import { inviteUrl } from '../core/code.js';
 import { store } from '../core/store.js';
-import { esc, qrSvg, toast, copyText, fmtTime, applyTheme, downloadText, downloadBlob } from '../core/ui.js';
+import { esc, qrSvg, toast, copyText, fmtTime, applyTheme, downloadBlob, shareInstead, shareFile } from '../core/ui.js';
 
 let invite = null;      // { token, expires_at }
 let armed = null;       // Mitglied, dessen Entfernen auf Bestätigung wartet
 let renaming = false;
 let armedPerson = null; // Person, deren Löschen auf Bestätigung wartet
+let ready = null;       // fertige Sicherung (File), die auf dem iPhone noch über das Teilen-Menü gespeichert wird
 
 const ROLE = { admin: 'Admin', member: 'Mitglied', guest: 'Gast' };
 const THEMES = [['system', 'System'], ['dark', 'Dunkel'], ['light', 'Hell']];
@@ -67,8 +68,13 @@ export default {
         <p class="muted small">Alle Dinge, Gegenstände, Kaufdaten, Etiketten, Ausleihen und der Verlauf.
           Die ZIP-Datei enthält zusätzlich alle Fotos und Belege sowie eine Inventarliste für Tabellenprogramme.</p>
         ${space?.used_bytes > 100 * 1048576 ? `<p class="note">Viele Fotos (${mb(space.used_bytes)} MB): Die ZIP-Datei lieber am Computer erstellen, auf dem Handy reicht der Speicher sonst womöglich nicht.</p>` : ''}
-        <button class="btn" data-act="backupZip">Mit Fotos herunterladen (ZIP)</button>
-        <button class="btn ghost" data-act="backup">Nur Daten (JSON)</button>
+        ${ready ? `<div class="stack" role="status">
+            <p class="small"><strong>Sicherung bereit:</strong> ${esc(ready.name)} (${ready.size < 1048576 ? 'unter 1' : mb(ready.size)} MB)</p>
+            <button class="btn primary" data-act="saveReady">Sicherung speichern</button>
+            <p class="muted small">Im Teilen-Menü „In Dateien sichern“ wählen und einen Ordner aussuchen.</p>
+            <button class="btn ghost" data-act="dropReady">Verwerfen</button></div>`
+          : `<button class="btn" data-act="backupZip">Mit Fotos herunterladen (ZIP)</button>
+        <button class="btn ghost" data-act="backup">Nur Daten (JSON)</button>`}
       </section>
       <section class="card stack">
         <h3>Darstellung</h3>
@@ -117,29 +123,45 @@ export default {
     },
     async backup(_, ctx) {
       const data = await exportHousehold(ctx.app.household);
-      downloadText(`qrate-sicherung-${today()}.json`, 'application/json', backupJson(data, ctx.app.membership.households?.name));
+      const file = new File([backupJson(data, ctx.app.membership.households?.name)], `qrate-sicherung-${today()}.json`, { type: 'application/json' });
       const n = data.boxes.length + data.items.length;
-      toast(`Sicherung erstellt: ${n} Einträge`);
+      await deliver(file, ctx, `Sicherung erstellt: ${n} Einträge`);
     },
     async backupZip(el, ctx) {
       toast('Sicherung wird erstellt …');
-      const data = await exportHousehold(ctx.app.household);
       const label = el.textContent;
-      const { blob, photos, missing } = await backupZip(data, ctx.app.membership.households?.name, downloadFile, (i, n) => {
-        el.textContent = `Fotos ${i} von ${n} …`;
-      }).finally(() => { el.textContent = label; });
-      downloadBlob(`qrate-sicherung-${today()}.zip`, blob);
-      toast(missing ? `Sicherung erstellt, ${missing} ${missing === 1 ? 'Foto fehlt' : 'Fotos fehlen'} (siehe fehlende-fotos.txt)`
-        : `Sicherung erstellt: ${data.boxes.length + data.items.length} Einträge, ${photos} ${photos === 1 ? 'Foto' : 'Fotos'}`, missing ? 'error' : '');
+      const lock = await wakeLock();
+      try {
+        const data = await exportHousehold(ctx.app.household);
+        const { blob, photos, missing } = await backupZip(data, ctx.app.membership.households?.name, downloadFile, (i, n) => {
+          el.textContent = `Fotos ${i} von ${n} …`;
+        });
+        const file = new File([blob], `qrate-sicherung-${today()}.zip`, { type: 'application/zip' });
+        await deliver(file, ctx, missing ? `Sicherung erstellt, ${missing} ${missing === 1 ? 'Foto fehlt' : 'Fotos fehlen'} (siehe fehlende-fotos.txt)`
+          : `Sicherung erstellt: ${data.boxes.length + data.items.length} Einträge, ${photos} ${photos === 1 ? 'Foto' : 'Fotos'}`, missing ? 'error' : '');
+      } finally {
+        el.textContent = label;
+        lock?.release().catch(() => {});
+      }
     },
+    // Kein await vor shareFile: Safari erlaubt das Teilen-Menü nur direkt nach dem Tipp
+    async saveReady(_, ctx) {
+      if (!ready) return;
+      if (!(await shareFile(ready))) return; // abgebrochen: Datei bleibt bereit
+      ready = null;
+      toast('Sicherung gespeichert');
+      await ctx.rerender();
+    },
+    dropReady(_, ctx) { ready = null; ctx.rerender(); },
     toggleRename(_, ctx) { renaming = !renaming; ctx.rerender(); },
     theme(el, ctx) {
       store.setTheme(el.dataset.v);
       applyTheme(el.dataset.v);
       ctx.rerender();
     },
-    switch: (el, ctx) => ctx.switchHousehold(el.dataset.id),
+    switch: (el, ctx) => { ready = null; return ctx.switchHousehold(el.dataset.id); },
     async signOut() {
+      ready = null;
       store.clearAll();
       await auth.signOut();
     }
@@ -152,6 +174,25 @@ export default {
     }
   }
 };
+
+// Fertige Sicherung ausliefern: normal als Download, als iPhone-Web-App über einen eigenen Knopf zum Teilen.
+// Nach dem Erstellen ist die Tipp-Erlaubnis verbraucht, darum ein zweiter Tipp auf „Sicherung speichern“.
+async function deliver(file, ctx, msg, kind = '') {
+  if (shareInstead(file)) {
+    ready = file;
+    await ctx.rerender();
+    toast(msg + '. Jetzt auf „Sicherung speichern“ tippen.', kind);
+    return;
+  }
+  downloadBlob(file.name, file);
+  toast(msg, kind);
+}
+
+// Bildschirm während der ZIP-Sicherung wach halten: Gesperrt bricht iOS die Downloads ab.
+// Ohne Unterstützung (ältere Browser) einfach weiter.
+async function wakeLock() {
+  try { return await navigator.wakeLock?.request('screen'); } catch { return null; }
+}
 
 async function refreshNames(ctx) {
   const list = await members(ctx.app.household);

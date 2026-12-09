@@ -102,15 +102,35 @@ export function applyTheme(mode) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#F2F2F7' : '#000000');
 }
 
-// Text als Datei herunterladen (z. B. Sicherung)
-export const downloadText = (filename, mime, text) => downloadBlob(filename, new Blob([text], { type: mime }));
+// Datei herunterladen (z. B. Sicherung)
 export function downloadBlob(filename, blob) {
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: filename });
   document.body.append(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  // Safari fragt vor dem Laden nach; die Adresse muss so lange gültig bleiben
+  setTimeout(() => URL.revokeObjectURL(url), 600000);
+}
+
+// Als Web-App vom Home-Bildschirm (iPhone) führt ein Download über <a download> ins Leere:
+// Es öffnet sich eine Vorschau ohne Weg zurück oder es passiert gar nichts (WebKit-Fehler 290847).
+// Dort geht die Datei stattdessen über das Teilen-Menü („In Dateien sichern“).
+export function shareInstead(file) {
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  try { return standalone && !!navigator.canShare?.({ files: [file] }); } catch { return false; }
+}
+// Teilen-Menü öffnen. Muss direkt aus einem Tipp kommen (vor dem ersten await), sonst blockt Safari.
+// true = geteilt, false = abgebrochen
+export async function shareFile(file) {
+  try {
+    await navigator.share({ files: [file] });
+    return true;
+  } catch (e) {
+    if (e?.name === 'AbortError') return false;
+    if (e?.name === 'NotAllowedError') throw new Error('share_blocked');
+    throw e;
+  }
 }
 
 // Meldung unten. Mit action = { label, run } bekommt sie einen Knopf (z. B. „Rückgängig“) und bleibt länger stehen.

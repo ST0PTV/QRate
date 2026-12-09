@@ -361,6 +361,28 @@ try {
   check(zip.readUInt32LE(0) === 0x04034B50 && names.includes('sicherung.json') && names.includes('inventar.csv'), `ZIP enthält Sicherung und Inventarliste (${names.join(', ')})`);
   check(/^qrate-sicherung-\d{4}-\d{2}-\d{2}\.zip$/.test(zipDl.suggestedFilename()), 'Dateiname der ZIP-Sicherung');
 
+  // iPhone-Web-App (Home-Bildschirm): statt Download ein Knopf, der das Teilen-Menü öffnet
+  await page.evaluate(() => {
+    Object.defineProperty(Navigator.prototype, 'standalone', { configurable: true, get: () => true });
+    navigator.canShare = d => Array.isArray(d?.files);
+    window.__shared = [];
+    navigator.share = async d => { window.__shared.push(...d.files.map(f => ({ name: f.name, size: f.size, type: f.type }))); };
+  });
+  let downloaded = false;
+  const onDl = () => { downloaded = true; };
+  page.on('download', onDl);
+  await page.getByRole('button', { name: 'Mit Fotos herunterladen (ZIP)' }).click();
+  await page.getByRole('button', { name: 'Sicherung speichern' }).waitFor();
+  await shot(page, 'sicherung-teilen');
+  await page.getByRole('button', { name: 'Sicherung speichern' }).click();
+  check(await until(() => page.evaluate(() => window.__shared.length === 1)), 'Web-App: Sicherung geht über das Teilen-Menü');
+  const shared = await page.evaluate(() => window.__shared[0]);
+  check(/^qrate-sicherung-\d{4}-\d{2}-\d{2}\.zip$/.test(shared?.name) && shared.type === 'application/zip' && shared.size > 100, `Web-App: geteilte Datei ist die ZIP (${JSON.stringify(shared)})`);
+  check(await until(() => page.getByRole('button', { name: 'Mit Fotos herunterladen (ZIP)' }).isVisible()), 'Web-App: nach dem Speichern wieder die normalen Knöpfe');
+  check(!downloaded, 'Web-App: kein Download über <a download>');
+  page.off('download', onDl);
+  await page.evaluate(() => { delete Navigator.prototype.standalone; delete navigator.canShare; delete navigator.share; });
+
   // Darstellung: Hell setzt html[data-theme], System nimmt es wieder weg
   await page.getByRole('button', { name: 'Hell', exact: true }).click();
   check(await until(() => page.evaluate(() => document.documentElement.dataset.theme === 'light')), 'Darstellung Hell wird angewendet');
