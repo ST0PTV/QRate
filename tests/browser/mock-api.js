@@ -123,6 +123,7 @@ export const memberships = userId => q(`select m.id, m.household_id, m.role, m.s
   from public.members m left join public.households h on h.id = m.household_id where m.user_id = $1`, [userId]);
 export const members = h => q('select id, user_id, display_name, role, status, created_at from public.members where household_id = $1 order by created_at', [h]);
 export const createHousehold = (name, displayName) => rpc('create_household', { p_name: name, p_display_name: displayName });
+export const importHousehold = (data, name, displayName) => rpc('import_household', { p_data: data, p_name: name, p_display_name: displayName });
 export const renameHousehold = (h, name) => q('update public.households set name = $2 where id = $1', [h, name]);
 export const createInvite = h => rpc('create_invite', { p_household: h });
 export const acceptInvite = (token, displayName) => rpc('accept_invite', { p_token: token, p_display_name: displayName });

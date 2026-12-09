@@ -37,6 +37,8 @@ export const memberships = userId =>
 export const members = h =>
   run(sb.from('members').select('id, user_id, display_name, role, status, created_at').eq('household_id', h).order('created_at'));
 export const createHousehold = (name, displayName) => rpc('create_household', { p_name: name, p_display_name: displayName });
+// Sicherung als neuer Haushalt (siehe 0011_import.sql); liefert Zuordnung alte → neue IDs
+export const importHousehold = (data, name, displayName) => rpc('import_household', { p_data: data, p_name: name, p_display_name: displayName });
 export const renameHousehold = (h, name) => run(sb.from('households').update({ name }).eq('id', h));
 export const createInvite = h => rpc('create_invite', { p_household: h });
 export const acceptInvite = (token, displayName) => rpc('accept_invite', { p_token: token, p_display_name: displayName });

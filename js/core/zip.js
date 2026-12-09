@@ -88,3 +88,34 @@ export async function makeZip(files, now = new Date()) {
   end.setUint32(16, offset, true);
   return new Blob([...parts, ...central, end], { type: 'application/zip' });
 }
+
+// ZIP lesen, nur ungepackte Einträge („stored“, wie makeZip sie schreibt). Ergebnis: Map Name → Blob.
+// Namen laufen durch safeName; gepackte Einträge (z. B. vom Mac neu gepackt) ergeben zip_unsupported.
+export async function readZip(blob) {
+  const tail = new DataView(await blob.slice(Math.max(0, blob.size - 65557)).arrayBuffer());
+  let end = -1;
+  for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054B50) { end = i; break; }
+  if (end < 0) throw new Error('bad_backup');
+  const count = tail.getUint16(end + 10, true);
+  const size = tail.getUint32(end + 12, true);
+  const start = tail.getUint32(end + 16, true);
+  const dir = new DataView(await blob.slice(start, start + size).arrayBuffer());
+  const dec = new TextDecoder();
+  const out = new Map();
+  for (let i = 0, p = 0; i < count; i++) {
+    if (dir.getUint32(p, true) !== 0x02014B50) throw new Error('bad_backup');
+    const method = dir.getUint16(p + 10, true);
+    const len = dir.getUint32(p + 20, true);
+    const nameLen = dir.getUint16(p + 28, true);
+    const extra = dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true);
+    const at = dir.getUint32(p + 42, true);
+    const name = dec.decode(new Uint8Array(dir.buffer, dir.byteOffset + p + 46, nameLen));
+    p += 46 + nameLen + extra;
+    if (name.endsWith('/')) continue; // Ordner
+    if (method !== 0) throw new Error('zip_unsupported');
+    const local = new DataView(await blob.slice(at, at + 30).arrayBuffer());
+    const data = at + 30 + local.getUint16(26, true) + local.getUint16(28, true);
+    out.set(safeName(name), blob.slice(data, data + len));
+  }
+  return out;
+}

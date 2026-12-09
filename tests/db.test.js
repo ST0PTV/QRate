@@ -554,3 +554,70 @@ test('Entnahmezeit vom Server, gelöschtes Ding gibt Etikett frei', async () => 
   await as(db, chef, ({ q }) => q('delete from public.boxes where id = $1', [kiste.id]));
   assert.equal((await as(db, chef, async ({ rpc }) => (await rpc('resolve_label', { p_code: l.code }))[0].resolve_label)).status, 'free');
 });
+
+// ---------- 0011: Sicherung einspielen ----------
+
+const EXPORT = ['labels', 'boxes', 'items', 'events', 'box_photos', 'item_photos', 'purchases', 'borrowers', 'lendings', 'members'];
+async function exportAs(user, h) {
+  const data = {};
+  for (const t of EXPORT) data[t] = await as(db, user, ({ q }) => q(`select * from public.${t} where household_id = $1`, [h]));
+  return JSON.parse(JSON.stringify(data)); // wie aus der Datei: Daten als Text
+}
+
+test('Einspielen: neuer Haushalt mit Dingen, Inhalt, Ausleihen, Käufen und Verlauf', async () => {
+  const { h, chef } = await smallHousehold();
+  const ls = await as(db, chef, ({ rpc }) => rpc('reserve_labels', { p_household: h, p_kind: 'Q', p_count: 3 }));
+  const claim = (l, name, type, parent) => as(db, chef, async ({ rpc }) =>
+    (await rpc('claim_label', { p_code: l.code, p_name: name, p_type: type, p_parent: parent ?? null }))[0].claim_label);
+  const keller = await claim(ls[0], 'Keller', 'room');
+  const kiste = await claim(ls[1], 'Werkzeug', 'box', keller.id);
+  const [zange] = await as(db, chef, ({ q }) => q(`insert into public.items (box_id, name, qty) values ($1, 'Zange', 2) returning id`, [kiste.id]));
+  await as(db, chef, ({ q }) => q(`insert into public.items (box_id, name) values ($1, 'Alt')`, [kiste.id]));
+  await as(db, chef, ({ q }) => q(`update public.items set removed_at = now() where name = 'Alt' and box_id = $1`, [kiste.id]));
+  const [p] = await as(db, chef, ({ q }) => q(`insert into public.borrowers (household_id, name) values ($1, 'Nachbar') returning id`, [h]));
+  await as(db, chef, ({ q }) => q(`insert into public.lendings (box_id, borrower_id, remind_at) values ($1, $2, '2027-01-01')`, [kiste.id, p.id]));
+  await as(db, chef, ({ q }) => q(`insert into public.purchases (item_id, price, serial) values ($1, 19.9, 'SN-9')`, [zange.id]));
+  const data = await exportAs(chef, h);
+
+  // Derselbe Haushalt besteht noch: Codes sind belegt, Dinge kommen ohne Etikett
+  const neu = await createUser(db);
+  const res = await as(db, neu, async ({ rpc }) => (await rpc('import_household', { p_data: data, p_name: 'Kopie', p_display_name: 'Neu' }))[0].import_household);
+  assert.equal(res.skipped_labels, 2);
+  const nh = res.household_id;
+  const q = (sql, params) => as(db, neu, ({ q }) => q(sql, params));
+  const things = await q('select id, name, type, parent_id, label_code from public.boxes where household_id = $1 order by name', [nh]);
+  assert.deepEqual(things.map(t => [t.name, t.type, t.label_code]), [['Keller', 'room', null], ['Werkzeug', 'box', null]]);
+  assert.equal(things[1].parent_id, things[0].id);
+  const its = await q('select name, qty, removed_at is not null as removed from public.items where household_id = $1 order by name', [nh]);
+  assert.deepEqual(its, [{ name: 'Alt', qty: 1, removed: true }, { name: 'Zange', qty: 2, removed: false }]);
+  const lend = await q('select remind_at::text, returned_at, b.name from public.lendings l join public.borrowers b on b.id = l.borrower_id where l.household_id = $1', [nh]);
+  assert.deepEqual(lend, [{ remind_at: '2027-01-01', returned_at: null, name: 'Nachbar' }]);
+  const buy = await q('select serial, price::text from public.purchases where household_id = $1', [nh]);
+  assert.deepEqual(buy, [{ serial: 'SN-9', price: '19.90' }]);
+  assert.ok(res.items[zange.id] && res.purchases[Object.keys(res.purchases)[0]]);
+  const ev = await q('select actor_id, action from public.events where household_id = $1', [nh]);
+  assert.ok(ev.length >= 4 && ev.every(e => e.actor_id === null), 'Verlauf aus der Sicherung, ohne Person');
+  assert.ok(!ev.some(e => e.action === 'box_created' && e.at > data.events.at(-1)?.at), 'kein zusätzlicher Verlauf durchs Einspielen');
+  // Alter Haushalt unverändert, Fremder sieht den neuen nicht
+  assert.equal((await as(db, chef, ({ q }) => q('select count(*)::int n from public.boxes where household_id = $1', [h])))[0].n, 2);
+  assert.equal((await as(db, fremd, ({ q }) => q('select * from public.boxes where household_id = $1', [nh]))).length, 0);
+  await rejects(as(db, null, ({ rpc }) => rpc('import_household', { p_data: data, p_name: 'X', p_display_name: 'X' })));
+  await rejects(as(db, neu, ({ rpc }) => rpc('import_household', { p_data: { boxes: 'kaputt' }, p_name: 'X', p_display_name: 'X' })), 'bad_backup');
+});
+
+test('Einspielen in ein leeres Projekt: Etiketten behalten ihren Code', async () => {
+  const { h, chef } = await smallHousehold();
+  const [l] = await as(db, chef, ({ rpc }) => rpc('reserve_labels', { p_household: h, p_kind: 'Q', p_count: 1 }));
+  await as(db, chef, ({ rpc }) => rpc('claim_label', { p_code: l.code, p_name: 'Koffer', p_type: 'case' }));
+  const data = await exportAs(chef, h);
+  await db.query('delete from public.households where id = $1', [h]); // „Projekt weg“
+  const neu = await createUser(db);
+  const res = await as(db, neu, async ({ rpc }) => (await rpc('import_household', { p_data: data, p_name: 'Zurück', p_display_name: 'Neu' }))[0].import_household);
+  assert.equal(res.skipped_labels, 0);
+  const r = await as(db, neu, async ({ rpc }) => (await rpc('resolve_label', { p_code: l.code }))[0].resolve_label);
+  assert.equal(r.box.name, 'Koffer');
+  // Nach dem Einspielen gelten wieder die normalen Regeln: Orte lassen sich nicht verleihen
+  const [p] = await as(db, neu, ({ q }) => q(`insert into public.borrowers (household_id, name) values ($1, 'X') returning id`, [res.household_id]));
+  await as(db, neu, ({ rpc }) => rpc('change_type', { p_id: r.box.id, p_type: 'room' }));
+  await rejects(as(db, neu, ({ q }) => q(`insert into public.lendings (box_id, borrower_id) values ($1, $2)`, [r.box.id, p.id])), 'not_lendable');
+});

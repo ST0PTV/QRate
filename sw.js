@@ -1,7 +1,7 @@
 // Offline-Cache für die App-Hülle. Daten von Supabase (anderer Ursprung) gehen nie durch den Cache.
 // Neue Datei → hier eintragen und CACHE_VERSION erhöhen (npm run check prüft das).
-const CACHE_VERSION = 'qr-0.2.0-15';
-// Inhalt: 8b17cccf12747ad8
+const CACHE_VERSION = 'qr-0.2.0-16';
+// Inhalt: 18ff241dc5a8980b
 const PRECACHE = [
   './',
   'index.html',
@@ -21,6 +21,7 @@ const PRECACHE = [
   'js/core/ui.js',
   'js/core/warranty.js',
   'js/core/zip.js',
+  'js/core/restore.js',
   'js/core/backup.js',
   'js/features/auth.js',
   'js/features/box.js',
@@ -31,6 +32,7 @@ const PRECACHE = [
   'js/features/check-round.js',
   'js/features/scan.js',
   'js/features/search.js',
+  'js/features/restore.js',
   'vendor/qrcode.js',
   'vendor/supabase.js',
   'vendor/zxing.min.js',

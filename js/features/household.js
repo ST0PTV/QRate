@@ -2,6 +2,7 @@
 import { CONFIG } from '../core/config.js';
 import { members, createInvite, setMemberStatus, setMemberRole, leaveHousehold, renameHousehold, auth, borrowers, deleteBorrower, exportHousehold, householdStorage, downloadFile } from '../core/api.js';
 import { backupJson, backupZip } from '../core/backup.js';
+import { restoreHtml, restoreForm } from './restore.js';
 import { inviteUrl } from '../core/code.js';
 import { store } from '../core/store.js';
 import { esc, qrSvg, toast, copyText, fmtTime, applyTheme, downloadBlob, shareInstead, shareFile } from '../core/ui.js';
@@ -12,6 +13,7 @@ let renaming = false;
 let armedPerson = null; // Person, deren Löschen auf Bestätigung wartet
 let ready = null;       // fertige Sicherung (File), die auf dem iPhone noch über das Teilen-Menü gespeichert wird
 let armedLeave = false; // Austreten wartet auf Bestätigung
+let restoring = false;   // Formular „Sicherung einspielen“ offen
 
 const ROLE = { admin: 'Admin', member: 'Mitglied', guest: 'Gast' };
 const THEMES = [['system', 'System'], ['dark', 'Dunkel'], ['light', 'Hell']];
@@ -78,7 +80,9 @@ export default {
             <button class="btn ghost" data-act="dropReady">Verwerfen</button></div>`
           : `<button class="btn" data-act="backupZip">Mit Fotos herunterladen (ZIP)</button>
         <button class="btn ghost" data-act="backup">Nur Daten (JSON)</button>`}
+        ${restoring ? '' : '<button class="link-btn" data-act="toggleRestore">Sicherung als neuen Haushalt einspielen</button>'}
       </section>
+      ${restoring ? restoreHtml(app.membership.display_name) : ''}
       <section class="card stack">
         <h3>Darstellung</h3>
         <div class="seg seg-wide" role="group" aria-label="Darstellung">
@@ -173,6 +177,7 @@ export default {
       await ctx.rerender();
     },
     dropReady(_, ctx) { ready = null; ctx.rerender(); },
+    toggleRestore(_, ctx) { restoring = !restoring; ctx.rerender(); },
     toggleRename(_, ctx) { renaming = !renaming; ctx.rerender(); },
     theme(el, ctx) {
       store.setTheme(el.dataset.v);
@@ -190,6 +195,7 @@ export default {
     }
   },
   forms: {
+    async restore(f, ctx) { await restoreForm(f, ctx); restoring = false; },
     async rename(f, ctx) {
       await renameHousehold(ctx.app.household, f.querySelector('#hhName').value.trim());
       renaming = false;

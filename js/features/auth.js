@@ -2,6 +2,7 @@
 import { auth, createHousehold, acceptInvite } from '../core/api.js';
 import { store } from '../core/store.js';
 import { esc, icon, toast } from '../core/ui.js';
+import { restoreHtml, restoreForm } from './restore.js';
 
 export const setupView = {
   id: 'setup',
@@ -102,6 +103,7 @@ export const onboardingView = {
           <input class="input mono" id="inviteCode" maxlength="40" required autocapitalize="characters" autocomplete="off"></label>
         <button class="btn" type="submit">Weiter</button>
       </form>
+      ${restoreHtml()}
       <button class="btn ghost" data-act="signOut">Abmelden</button>`;
   },
   forms: {
@@ -110,6 +112,7 @@ export const onboardingView = {
       toast('Haushalt angelegt');
       await ctx.reloadSession();
     },
+    restore: restoreForm,
     joinCode(f, ctx) {
       const raw = f.querySelector('#inviteCode').value.trim();
       const m = raw.match(/invite=([0-9A-Za-z]+)/);
