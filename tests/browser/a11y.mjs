@@ -81,7 +81,19 @@ export async function auditTargets(p, where) {
       const fixed = e.closest('.tabs, .top, .toast');
       if (!fixed) e.scrollIntoView({ block: 'center', inline: 'nearest' });
       const r = e.getBoundingClientRect();
-      const w = Math.round(r.width), h = Math.round(r.height);
+      // Tippfläche: eigene Box, vergrößert um ein unsichtbares ::after (nach The Tracker 0.5.4, MIT, ST0PTV)
+      const af = getComputedStyle(e, '::after');
+      let w = r.width, h = r.height;
+      if (af.content !== 'none' && af.position === 'absolute') { w = Math.max(w, parseFloat(af.width) || 0); h = Math.max(h, parseFloat(af.height) || 0); }
+      w = Math.round(w); h = Math.round(h);
+      // Vergrößerte Fläche wirklich erreichbar? 2 px vor jeder Kante antippen (findet Abschneiden und Überdecken)
+      if (w > r.width + 1 || h > r.height + 1) {
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const L = cx - w / 2 + 2, R = cx + w / 2 - 2, T = cy - h / 2 + 2, B = cy + h / 2 - 2;
+        const ext = [[L, cy], [R, cy], [cx, T], [cx, B]].filter(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
+        const lost = ext.filter(([x, y]) => { const hit = document.elementFromPoint(x, y); return !hit || (!(hit === e || e.contains(hit)) && !hit.closest('.tabs, .top, .toast')); });
+        if (lost.length) { const hit = document.elementFromPoint(lost[0][0], lost[0][1]); errors.push(`${where}: Trefferfläche ${w} × ${h} nur teilweise erreichbar bei ${name(e)} (am Rand getroffen: ${hit ? name(hit) : 'nichts'})`); }
+      }
       if (w < 24 || h < 24) errors.push(`${where}: Tippfläche ${w} × ${h} px (< 24) bei ${name(e)}`);
       else if (w < 44 || h < 44) hints.push(`${Math.min(w, h)} px bei ${e.tagName.toLowerCase()}${typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\s+/).join('.') : ''}`);
       // Treffertest: Mitte und 3 px innerhalb jeder Kante
