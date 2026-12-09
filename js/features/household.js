@@ -1,6 +1,6 @@
 // Haushalt: Mitglieder, Einladungen, Bestätigen und Entfernen, Darstellung, Haushalt wechseln, Abmelden.
 import { CONFIG } from '../core/config.js';
-import { members, createInvite, setMemberStatus, renameHousehold, auth, borrowers, deleteBorrower, exportHousehold, householdStorage, downloadFile } from '../core/api.js';
+import { members, createInvite, setMemberStatus, setMemberRole, leaveHousehold, renameHousehold, auth, borrowers, deleteBorrower, exportHousehold, householdStorage, downloadFile } from '../core/api.js';
 import { backupJson, backupZip } from '../core/backup.js';
 import { inviteUrl } from '../core/code.js';
 import { store } from '../core/store.js';
@@ -11,6 +11,7 @@ let armed = null;       // Mitglied, dessen Entfernen auf Bestätigung wartet
 let renaming = false;
 let armedPerson = null; // Person, deren Löschen auf Bestätigung wartet
 let ready = null;       // fertige Sicherung (File), die auf dem iPhone noch über das Teilen-Menü gespeichert wird
+let armedLeave = false; // Austreten wartet auf Bestätigung
 
 const ROLE = { admin: 'Admin', member: 'Mitglied', guest: 'Gast' };
 const THEMES = [['system', 'System'], ['dark', 'Dunkel'], ['light', 'Hell']];
@@ -36,6 +37,8 @@ export default {
       <div class="grow"><strong>${esc(m.display_name)}</strong>${m.user_id === app.user.id ? ' <span class="pill">du</span>' : ''}
         <div class="muted small">${m.status === 'pending' ? 'wartet auf Bestätigung' : ROLE[m.role]}</div></div>
       ${app.isAdmin && m.status === 'pending' ? `<button class="btn small primary" data-act="approve" data-id="${m.id}">Bestätigen</button>` : ''}
+      ${app.isAdmin && m.status === 'active' && m.user_id !== app.user.id
+        ? `<button class="btn small ghost" data-act="role" data-id="${m.id}" data-v="${m.role === 'admin' ? 'member' : 'admin'}">${m.role === 'admin' ? 'Admin entziehen' : 'Zum Admin'}</button>` : ''}
       ${app.isAdmin && m.user_id !== app.user.id
         ? `<button class="btn small ghost${armed === m.id ? ' danger' : ''}" data-act="remove" data-id="${m.id}">${armed === m.id ? 'Wirklich?' : (m.status === 'pending' ? 'Ablehnen' : 'Entfernen')}</button>` : ''}
     </div>`;
@@ -90,6 +93,8 @@ export default {
             <div class="btn-row"><button class="btn primary" type="submit">Speichern</button><button class="btn ghost" type="button" data-act="toggleRename">Abbrechen</button></div></form>`
           : (app.isAdmin ? '<button class="btn" data-act="toggleRename">Haushalt umbenennen</button>' : '')}
         ${others.map(m => `<button class="btn" data-act="switch" data-id="${m.household_id}">Wechseln zu „${esc(m.households?.name)}“</button>`).join('')}
+        <button class="btn ghost${armedLeave ? ' danger' : ''}" data-act="leave">${armedLeave ? 'Wirklich austreten?' : 'Haushalt verlassen'}</button>
+        ${armedLeave ? '<p class="muted small">Du siehst danach nichts mehr aus diesem Haushalt. Zurück geht es nur mit einer neuen Einladung.</p>' : ''}
         <button class="btn ghost" data-act="signOut">Abmelden</button>
         <p class="muted small">Angemeldet mit ${esc(app.user.email)}</p>
       </section>`;
@@ -109,6 +114,21 @@ export default {
     dropInvite(_, ctx) { invite = null; ctx.rerender(); },
     async copy(el) {
       toast((await copyText(el.dataset.url)) ? 'Link kopiert' : 'Kopieren nicht möglich, bitte den Code abschreiben');
+    },
+    async role(el, ctx) {
+      await setMemberRole(el.dataset.id, el.dataset.v);
+      toast(el.dataset.v === 'admin' ? 'Ist jetzt Admin' : 'Ist jetzt Mitglied');
+      await refreshNames(ctx);
+    },
+    async leave(_, ctx) {
+      if (!armedLeave) { armedLeave = true; await ctx.rerender(); return; }
+      armedLeave = false;
+      ready = null;
+      await leaveHousehold(ctx.app.household);
+      store.setHousehold(null);
+      store.clearCache();
+      toast('Haushalt verlassen');
+      await ctx.reloadSession();
     },
     async approve(el, ctx) {
       await setMemberStatus(el.dataset.id, 'approve');

@@ -68,7 +68,7 @@ export const labelsView = {
       if (armed !== el.dataset.code) { armed = el.dataset.code; await ctx.rerender(); return; }
       armed = null;
       await blockLabel(el.dataset.code);
-      toast('Etikett gesperrt. Das Ding bleibt erhalten.');
+      toast('Etikett gesperrt. Das Ding bleibt erhalten und kann ein neues bekommen.');
       await ctx.rerender();
     }
   }
