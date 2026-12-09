@@ -127,14 +127,11 @@ export const renameHousehold = (h, name) => q('update public.households set name
 export const createInvite = h => rpc('create_invite', { p_household: h });
 export const acceptInvite = (token, displayName) => rpc('accept_invite', { p_token: token, p_display_name: displayName });
 export const setMemberStatus = (memberId, action) => rpc('set_member_status', { p_member: memberId, p_action: action });
-export const setMemberRole = (memberId, role) => rpc('set_member_role', { p_member: memberId, p_role: role });
-export const leaveHousehold = h => rpc('leave_household', { p_household: h });
 
 export const resolve = code => rpc('resolve_label', { p_code: code });
 export const claim = (code, name, type, parentId) => rpc('claim_label', { p_code: code, p_name: name, p_type: type || null, p_parent: parentId || null });
 export const reserveLabels = (h, kind, count) => q('select * from public.reserve_labels($1, $2, $3)', [h, kind, count]);
 export const blockLabel = code => rpc('block_label', { p_code: code });
-export const relabel = (id, code) => rpc('relabel', { p_id: id, p_code: code });
 export const labels = h => q('select code, kind, number, status from public.labels where household_id = $1 order by kind, number', [h]);
 export async function codeForNumber(h, kind, number) {
   return (await one('select code from public.labels where household_id = $1 and kind = $2 and number = $3', [h, kind, number]))?.code ?? null;

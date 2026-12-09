@@ -13,7 +13,6 @@ const ERRORS = {
   parent_single: 'In ein Einzelstück kann nichts hinein.',
   type_needs_parent: 'Erst einen Ort wählen: Der Inhalt braucht einen Platz.',
   already_returned: 'Diese Ausleihe ist schon zurückgegeben.',
-  lent_out: 'Erst zurückgeben: Ein verliehenes Ding kann kein Ort werden.',
   photo_limit: 'Höchstens 8 Fotos pro Kiste.',
   storage_limit: 'Der Fotospeicher dieses Haushalts ist voll. Bitte alte Fotos löschen.',
   storage_full: 'Der Fotospeicher der App ist gerade voll. Bitte später erneut versuchen.',

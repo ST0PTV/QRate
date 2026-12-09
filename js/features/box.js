@@ -2,7 +2,7 @@
 import * as api from '../core/api.js';
 import { store } from '../core/store.js';
 import { parseQuick } from '../core/parse.js';
-import { humanNumber, parseLabelInput } from '../core/code.js';
+import { humanNumber } from '../core/code.js';
 import { esc, icon, fmtDay, fmtTime, eventText, toast } from '../core/ui.js';
 import { errorText } from '../core/errors.js';
 import { shrinkImage, shrinkCutout, clipboardImage } from '../core/photo.js';
@@ -100,16 +100,6 @@ function panelHtml(b) {
       <button class="btn ghost" data-act="panel" data-v="">Abbrechen</button>
     </div>`;
   }
-  if (st.panel === 'relabel') {
-    return `<form class="card stack" data-form="relabel">
-      <h3>Neues Etikett für „${esc(b.name)}“</h3>
-      <label class="field"><span>Nummer oder Code eines freien Etiketts</span>
-        <input class="input" id="relabelCode" required autocomplete="off" autocapitalize="characters" placeholder="z. B. #0042"></label>
-      ${b.code ? `<p class="note">Das bisherige Etikett ${humanNumber(b.kind, b.number)} wird dabei gesperrt.</p>` : ''}
-      <div class="btn-row"><button class="btn primary" type="submit">Zuordnen</button>
-      <button class="btn ghost" type="button" data-act="panel" data-v="">Abbrechen</button></div>
-    </form>`;
-  }
   if (st.panel === 'type') {
     return `<div class="card stack">
       <h3>Was ist „${esc(b.name)}“?</h3>
@@ -154,8 +144,6 @@ function boxHtml(p, { cachedAt, round } = {}) {
       ${toolBtn('type', 'Typ', typeIcon(b.type))}
       ${holds ? `<button class="tool" data-act="stow">${icon('scan')}<span>Einräumen</span></button>` : ''}
     </div>
-    ${b.code ? '' : `<div class="banner"><span>Ohne Etikett. Ein freies Etikett aufkleben und hier zuordnen.</span>
-      <button class="btn small" data-act="panel" data-v="relabel">Etikett zuordnen</button></div>`}
     ${holds && !isPlace(b.type) ? checkBarHtml(b, round) : ''}
     ${panelHtml(b)}
     <section class="card stack" id="buy">${buyCardHtml(b)}</section>
@@ -783,15 +771,6 @@ const boxForms = {
       note: f.querySelector('#enote').value.trim() || null
     });
     st.panel = null;
-    await afterChange(ctx);
-  },
-  async relabel(f, ctx) {
-    const p = parseLabelInput(f.querySelector('#relabelCode').value);
-    const code = p ? p.code ?? await api.codeForNumber(ctx.app.household, p.kind, p.number) : null;
-    if (!code) { toast('Kein Etikett mit dieser Nummer gefunden', 'error'); return; }
-    await api.relabel(st.boxId, code);
-    st.panel = null;
-    toast('Neues Etikett zugeordnet');
     await afterChange(ctx);
   },
   claim,
