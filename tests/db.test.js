@@ -454,3 +454,103 @@ test('Kauf und Garantie: für Ding oder Gegenstand, Beleg im eigenen Ordner, Fre
   await as(db, alex, ({ q }) => q('delete from public.boxes where id = $1', [tv.id]));
   assert.equal((await as(db, alex, ({ q }) => q('select * from public.purchases where box_id = $1', [tv.id]))).length, 0);
 });
+
+// ---------- 0010: Rollen, Austreten, neues Etikett, Typwechsel bei Ausleihe ----------
+
+// Eigener Haushalt mit Admin und bestätigtem Mitglied, damit die Rollen der anderen Tests unberührt bleiben
+async function smallHousehold() {
+  const [chef, mit] = [await createUser(db), await createUser(db)];
+  const h = await as(db, chef, async ({ rpc }) => (await rpc('create_household', { p_name: 'WG', p_display_name: 'Chef' }))[0].create_household);
+  const inv = await as(db, chef, async ({ rpc }) => (await rpc('create_invite', { p_household: h }))[0].create_invite);
+  await as(db, mit, ({ rpc }) => rpc('accept_invite', { p_token: inv.token, p_display_name: 'Mit' }));
+  const id = async u => (await db.query('select id from public.members where user_id = $1 and household_id = $2', [u, h])).rows[0].id;
+  const [chefId, mitId] = [await id(chef), await id(mit)];
+  await as(db, chef, ({ rpc }) => rpc('set_member_status', { p_member: mitId, p_action: 'approve' }));
+  return { h, chef, mit, chefId, mitId };
+}
+const roleOf = async memberId => (await db.query('select role from public.members where id = $1', [memberId])).rows[0]?.role ?? null;
+
+test('Rolle: nur Admin ernennt, letzter Admin bleibt, Fremder darf nicht', async () => {
+  const { chef, mit, chefId, mitId } = await smallHousehold();
+  const setRole = (u, m, r) => as(db, u, ({ rpc }) => rpc('set_member_role', { p_member: m, p_role: r }));
+  await rejects(setRole(mit, mitId, 'admin'), 'admin_only');
+  await rejects(setRole(fremd, mitId, 'admin'), 'admin_only');
+  await rejects(setRole(chef, mitId, 'guest'), 'bad_request');
+  await rejects(setRole(chef, chefId, 'member'), 'last_admin');
+  await setRole(chef, mitId, 'admin');
+  assert.equal(await roleOf(mitId), 'admin');
+  // Jetzt zwei Admins: einer darf sich zurückstufen
+  await setRole(mit, chefId, 'member');
+  assert.equal(await roleOf(chefId), 'member');
+  await rejects(as(db, null, ({ rpc }) => rpc('set_member_role', { p_member: mitId, p_role: 'member' })));
+});
+
+test('Austreten: Mitglied geht, letzter Admin nicht, solange andere da sind', async () => {
+  const { h, chef, mit, chefId, mitId } = await smallHousehold();
+  const leave = u => as(db, u, ({ rpc }) => rpc('leave_household', { p_household: h }));
+  await rejects(leave(fremd), 'no_access');
+  await rejects(leave(chef), 'last_admin');
+  await leave(mit);
+  assert.equal(await roleOf(mitId), null);
+  assert.equal((await as(db, mit, ({ q }) => q('select id from public.households where id = $1', [h]))).length, 0);
+  // Allein darf der Admin gehen
+  await leave(chef);
+  assert.equal(await roleOf(chefId), null);
+});
+
+test('Neues Etikett: freies Etikett des Haushalts, altes wird gesperrt, Fremder darf nicht', async () => {
+  const { h, chef, mit } = await smallHousehold();
+  const ls = await as(db, chef, ({ rpc }) => rpc('reserve_labels', { p_household: h, p_kind: 'Q', p_count: 3 }));
+  const thing = await as(db, chef, async ({ rpc }) => (await rpc('claim_label', { p_code: ls[0].code, p_name: 'Koffer', p_type: 'case' }))[0].claim_label);
+  const relabel = (u, code) => as(db, u, ({ rpc }) => rpc('relabel', { p_id: thing.id, p_code: code }));
+  const status = async code => (await db.query('select status from public.labels where code = $1', [code])).rows[0].status;
+
+  await rejects(relabel(fremd, ls[1].code), 'no_access');
+  await rejects(relabel(chef, kLabels[0].code), 'no_access'); // Etikett eines anderen Haushalts
+  await rejects(relabel(chef, ls[0].code), 'label_taken');
+  await rejects(relabel(mit, ls[1].code), 'admin_only');      // hat noch ein Etikett: Sperren nur durch Admin
+  await relabel(chef, ls[1].code);
+  assert.equal(await status(ls[0].code), 'blocked');
+  assert.equal(await status(ls[1].code), 'active');
+  assert.equal((await as(db, mit, async ({ rpc }) => (await rpc('resolve_label', { p_code: ls[1].code }))[0].resolve_label)).box.id, thing.id);
+
+  // Nach dem Sperren ohne Etikett: jedes Mitglied darf neu bekleben
+  await as(db, chef, ({ rpc }) => rpc('block_label', { p_code: ls[1].code }));
+  await relabel(mit, ls[2].code);
+  assert.equal(await status(ls[2].code), 'active');
+  const ev = await as(db, chef, ({ q }) => q(`select action from public.events where box_id = $1 order by at desc limit 1`, [thing.id]));
+  assert.equal(ev[0].action, 'box_relabeled');
+});
+
+test('Typwechsel: verliehen nicht zum Ort, entnommene Gegenstände halten nicht auf', async () => {
+  const { h, chef } = await smallHousehold();
+  const ls = await as(db, chef, ({ rpc }) => rpc('reserve_labels', { p_household: h, p_kind: 'Q', p_count: 2 }));
+  const claim = (l, name, type) => as(db, chef, async ({ rpc }) => (await rpc('claim_label', { p_code: l.code, p_name: name, p_type: type }))[0].claim_label);
+  const retype = (id, type) => as(db, chef, ({ rpc }) => rpc('change_type', { p_id: id, p_type: type }));
+  const koffer = await claim(ls[0], 'Koffer', 'case');
+  const [p] = await as(db, chef, ({ q }) => q(`insert into public.borrowers (household_id, name) values ($1, 'Nachbar') returning id`, [h]));
+  const [l] = await as(db, chef, ({ q }) => q(`insert into public.lendings (box_id, borrower_id) values ($1, $2) returning id`, [koffer.id, p.id]));
+  await rejects(retype(koffer.id, 'room'), 'lent_out');
+  await retype(koffer.id, 'box'); // Behälter bleibt verleihbar
+  await as(db, chef, ({ q }) => q('update public.lendings set returned_at = now() where id = $1', [l.id]));
+  await retype(koffer.id, 'room');
+
+  // Kiste ohne Ort, nur Entnommenes drin: darf Einzelstück werden
+  const kiste = await claim(ls[1], 'Kiste', 'box');
+  await as(db, chef, ({ q }) => q(`insert into public.items (box_id, name) values ($1, 'Alt')`, [kiste.id]));
+  await as(db, chef, ({ q }) => q('update public.items set removed_at = now() where box_id = $1', [kiste.id]));
+  await retype(kiste.id, 'tool');
+});
+
+test('Entnahmezeit vom Server, gelöschtes Ding gibt Etikett frei', async () => {
+  const { h, chef } = await smallHousehold();
+  const [l] = await as(db, chef, ({ rpc }) => rpc('reserve_labels', { p_household: h, p_kind: 'Q', p_count: 1 }));
+  const kiste = await as(db, chef, async ({ rpc }) => (await rpc('claim_label', { p_code: l.code, p_name: 'Kiste', p_type: 'box' }))[0].claim_label);
+  await as(db, chef, ({ q }) => q(`insert into public.items (box_id, name) values ($1, 'Zelt')`, [kiste.id]));
+  await as(db, chef, ({ q }) => q(`update public.items set removed_at = '2099-01-01' where box_id = $1`, [kiste.id]));
+  const [it] = await as(db, chef, ({ q }) => q('select removed_at from public.items where box_id = $1', [kiste.id]));
+  assert.ok(new Date(it.removed_at) < new Date('2098-01-01'), 'Zeit aus der Zukunft wird ersetzt');
+
+  await as(db, chef, ({ q }) => q('delete from public.boxes where id = $1', [kiste.id]));
+  assert.equal((await as(db, chef, async ({ rpc }) => (await rpc('resolve_label', { p_code: l.code }))[0].resolve_label)).status, 'free');
+});

@@ -81,6 +81,7 @@ export function eventText(e) {
     case 'box_moved': return d.to ? `hat es nach ${esc(d.to)} gestellt` : 'hat den Ort entfernt';
     case 'box_renamed': return `hat es in „${esc(d.name)}“ umbenannt`;
     case 'box_checked': return d.items != null ? `hat den Inhalt geprüft (${esc(d.items)} ${d.items === 1 ? 'Eintrag' : 'Einträge'})` : 'hat den Inhalt geprüft';
+    case 'box_relabeled': return `hat ein neues Etikett aufgeklebt (${esc(humanNumber(d.kind, d.number))})`;
     case 'box_retyped': return `hat den Typ zu „${esc(typeLabel(d.type))}“ geändert`;
     case 'lent': return d.to ? `hat es an ${esc(d.to)} verliehen` : 'hat es verliehen';
     case 'returned': return d.from ? `hat es von ${esc(d.from)} zurückbekommen` : 'hat es zurückbekommen';

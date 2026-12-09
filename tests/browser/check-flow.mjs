@@ -305,7 +305,8 @@ try {
   await page.locator('.check-bar', { hasText: 'Noch nie geprüft' }).waitFor();
   await page.getByRole('button', { name: 'Stimmt so' }).click();
   await page.locator('.check-bar', { hasText: 'Geprüft am' }).waitFor();
-  check(await page.locator('#events', { hasText: 'hat den Inhalt geprüft' }).isVisible(), 'Prüfen steht im Verlauf');
+  // Der Verlauf lädt nach dem Zeichnen: warten statt sofort prüfen
+  check(await until(() => page.locator('#events', { hasText: 'hat den Inhalt geprüft' }).isVisible()), 'Prüfen steht im Verlauf');
   await page.locator('.item-main').first().click();
   await page.getByRole('button', { name: 'Kauf und Garantie' }).click();
   await page.locator('form[data-form="buyForm"]').waitFor();
