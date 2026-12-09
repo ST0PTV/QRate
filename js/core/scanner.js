@@ -20,6 +20,7 @@ function loadZxing() {
 let reader = null;
 let stream = null;
 let videoEl = null;
+let run = 0; // zählt Starts und Stopps: ein älterer Start, der noch lädt, gibt danach auf
 
 async function getStream() {
   const res = { width: { ideal: 1280 }, height: { ideal: 720 } };
@@ -49,9 +50,12 @@ async function getStream() {
  */
 export async function startScanner(video, { onCode, onError }) {
   stopScanner();
+  const mine = run;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { onError('Kamera nicht verfügbar. Bitte die Nummer eintippen.'); return; }
   let Z;
-  try { Z = await loadZxing(); } catch { onError('Scanner konnte nicht geladen werden. Bitte die Nummer eintippen.'); return; }
+  try { Z = await loadZxing(); } catch { if (mine === run) onError('Scanner konnte nicht geladen werden. Bitte die Nummer eintippen.'); return; }
+  // Während ZXing lud, wurde die Seite verlassen oder neu gestartet: Kamera nicht mehr einschalten
+  if (mine !== run) return;
   const hints = new Map();
   hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.QR_CODE]);
   const r = new Z.BrowserMultiFormatReader(hints, 120);
@@ -77,6 +81,7 @@ export async function startScanner(video, { onCode, onError }) {
 }
 
 export function stopScanner() {
+  run++;
   if (reader) { try { reader.stopContinuousDecode(); } catch { /* ok */ } reader = null; }
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (videoEl) { try { videoEl.pause(); videoEl.srcObject = null; } catch { /* ok */ } videoEl = null; }

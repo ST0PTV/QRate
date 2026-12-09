@@ -1,5 +1,6 @@
 # Persönliche Daten dürfen nie ins öffentliche Repo
 *backup*.json
+qrate-sicherung-*
 *export*.json
 .privacy-terms.local
 

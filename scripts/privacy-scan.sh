@@ -12,7 +12,7 @@ FILES=$(find . -type f \
   -not -name '.privacy-terms.local' -not -name 'privacy-scan.sh')
 
 echo "== Backup-Dateien =="
-found=$(find . -type f -name '*backup*.json' -not -path './.git/*' -not -path './node_modules/*')
+found=$(find . -type f \( -name '*backup*.json' -o -name 'qrate-sicherung-*' \) -not -path './.git/*' -not -path './node_modules/*')
 if [ -n "$found" ]; then echo "$found"; status=1; else echo "keine"; fi
 
 echo "== E-Mail-Adressen =="
