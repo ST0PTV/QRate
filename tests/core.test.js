@@ -166,3 +166,46 @@ test('ZIP-Sicherung: Foto wird nach einem Fehler einmal neu geladen', async () =
   const r = await backupZip(data, 'Test', load);
   assert.deepEqual([r.photos, r.missing, calls], [1, 0, 2]);
 });
+
+// ---------- Sicherung einspielen ----------
+import { readZip } from '../js/core/zip.js';
+import { readBackup, restoreBackup } from '../js/core/restore.js';
+
+test('readZip liest, was makeZip schreibt, und schützt die Namen', async () => {
+  const zip = await makeZip([{ name: 'a.txt', data: 'Hallo' }, { name: 'fotos/h/b/x.jpg', data: new Uint8Array([1, 2, 3]) }]);
+  const files = await readZip(zip);
+  assert.deepEqual([...files.keys()], ['a.txt', 'fotos/h/b/x.jpg']);
+  assert.equal(await files.get('a.txt').text(), 'Hallo');
+  assert.deepEqual([...new Uint8Array(await files.get('fotos/h/b/x.jpg').arrayBuffer())], [1, 2, 3]);
+  const evil = await readZip(await makeZip([{ name: '../../etc/x', data: 'x' }]));
+  assert.deepEqual([...evil.keys()], ['etc/x']);
+  await assert.rejects(readZip(new Blob(['kein zip'])), /bad_backup/);
+});
+
+test('restoreBackup: legt an, lädt Fotos, Beleg und Gegenstandsfoto zur neuen ID', async () => {
+  const data = {
+    boxes: [{ id: 'b1' }], items: [{ id: 'i1', box_id: 'b1' }],
+    box_photos: [{ box_id: 'b1', path: 'h/b1/p.jpg' }, { box_id: 'b1', path: 'h/b1/weg.jpg' }],
+    item_photos: [{ item_id: 'i1', path: 'h/b1/items/c.png', cutout: true }],
+    purchases: [{ id: 'k1', item_id: 'i1', receipt_path: 'h/receipts/r.jpg' }]
+  };
+  const zip = await makeZip([
+    { name: 'sicherung.json', data: JSON.stringify({ app: 'qrate', schemaVersion: 9, household: 'Alt', data }) },
+    { name: 'fotos/h/b1/p.jpg', data: 'P' }, { name: 'fotos/h/b1/items/c.png', data: 'C' }, { name: 'fotos/h/receipts/r.jpg', data: 'R' }
+  ]);
+  const calls = [];
+  const api = {
+    importHousehold: async (d, name) => { calls.push(['import', name]); return { household_id: 'H', boxes: { b1: 'B' }, items: { i1: 'I' }, purchases: { k1: 'K' }, skipped_labels: 1 }; },
+    addPhoto: async (h, box, blob) => calls.push(['photo', h, box, blob.type]),
+    setItemPhoto: async (h, box, item, blob, cutout) => calls.push(['item', h, box, item, blob.type, cutout]),
+    uploadReceipt: async h => { calls.push(['receipt', h]); return 'H/receipts/neu.jpg'; },
+    savePurchase: async (id, target, f) => calls.push(['buy', id, f.receipt_path])
+  };
+  const read = await readBackup(zip);
+  assert.equal(read.backup.household, 'Alt');
+  const r = await restoreBackup(api, read, 'Neu', 'Ich');
+  assert.deepEqual(r, { householdId: 'H', photos: 3, missing: 1, skippedLabels: 1 });
+  assert.deepEqual(calls, [['import', 'Neu'], ['photo', 'H', 'B', 'image/jpeg'], ['item', 'H', 'B', 'I', 'image/png', true],
+    ['receipt', 'H'], ['buy', 'K', 'H/receipts/neu.jpg']]);
+  await assert.rejects(readBackup(new Blob(['{"app":"anders"}'])), /bad_backup/);
+});

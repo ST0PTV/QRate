@@ -37,16 +37,22 @@ export const memberships = userId =>
 export const members = h =>
   run(sb.from('members').select('id, user_id, display_name, role, status, created_at').eq('household_id', h).order('created_at'));
 export const createHousehold = (name, displayName) => rpc('create_household', { p_name: name, p_display_name: displayName });
+// Sicherung als neuer Haushalt (siehe 0011_import.sql); liefert Zuordnung alte → neue IDs
+export const importHousehold = (data, name, displayName) => rpc('import_household', { p_data: data, p_name: name, p_display_name: displayName });
 export const renameHousehold = (h, name) => run(sb.from('households').update({ name }).eq('id', h));
 export const createInvite = h => rpc('create_invite', { p_household: h });
 export const acceptInvite = (token, displayName) => rpc('accept_invite', { p_token: token, p_display_name: displayName });
 export const setMemberStatus = (memberId, action) => rpc('set_member_status', { p_member: memberId, p_action: action });
+export const setMemberRole = (memberId, role) => rpc('set_member_role', { p_member: memberId, p_role: role });
+export const leaveHousehold = h => rpc('leave_household', { p_household: h });
 
 // ---------- Scan und Etiketten ----------
 export const resolve = code => rpc('resolve_label', { p_code: code });
 export const claim = (code, name, type, parentId) => rpc('claim_label', { p_code: code, p_name: name, p_type: type || null, p_parent: parentId || null });
 export const reserveLabels = (h, kind, count) => rpc('reserve_labels', { p_household: h, p_kind: kind, p_count: count });
 export const blockLabel = code => rpc('block_label', { p_code: code });
+// Freies Etikett an ein Ding; ein altes Etikett wird dabei gesperrt (nur Admin)
+export const relabel = (id, code) => rpc('relabel', { p_id: id, p_code: code });
 export const labels = h =>
   run(sb.from('labels').select('code, kind, number, status').eq('household_id', h).order('kind').order('number'));
 export async function codeForNumber(h, kind, number) {
