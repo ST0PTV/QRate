@@ -358,16 +358,21 @@ const photoChange = {
     if (!files.length) { toast(errorText('photo_limit')); return; }
     const boxId = st.boxId;
     toast(files.length === 1 ? 'Foto wird hochgeladen …' : `${files.length} Fotos werden hochgeladen …`);
+    let failed = null;
     try {
       for (const f of files) await api.addPhoto(ctx.app.household, boxId, await shrinkImage(f));
-      st.photos = await api.photos(boxId);
-      st.photoSel = st.photos.length - 1;
-      toast(files.length === 1 ? 'Foto gespeichert' : 'Fotos gespeichert');
     } catch (e) {
       console.error(e);
-      toast(errorText(e), 'error');
+      failed = e;
     }
-    if (st.boxId === boxId) paintPhotos();
+    // Auch nach einem Fehler neu laden: die ersten Fotos sind womöglich schon gespeichert
+    const list = await api.photos(boxId).catch(() => null);
+    if (st.boxId === boxId) {
+      if (list) { st.photos = list; st.photoSel = list.length - 1; }
+      paintPhotos();
+    }
+    if (failed) toast(errorText(failed), 'error');
+    else toast(files.length === 1 ? 'Foto gespeichert' : 'Fotos gespeichert');
   }
 };
 
@@ -751,13 +756,17 @@ const boxForms = {
     document.getElementById('quick')?.focus();
   },
   async rename(f, ctx) {
-    await api.renameBox(st.boxId, f.querySelector('#boxName').value.trim());
+    const name = f.querySelector('#boxName').value.trim();
+    if (!name) { toast(errorText('name_required'), 'error'); return; }
+    await api.renameBox(st.boxId, name);
     st.panel = null;
     await afterChange(ctx);
   },
   async saveItem(f, ctx) {
+    const name = f.querySelector('#ename').value.trim();
+    if (!name) { toast(errorText('name_required'), 'error'); return; }
     await api.updateItem(f.dataset.id, {
-      name: f.querySelector('#ename').value.trim(),
+      name,
       qty: Math.max(1, Math.min(99999, Number(f.querySelector('#eqty').value) || 1)),
       note: f.querySelector('#enote').value.trim() || null
     });

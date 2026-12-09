@@ -162,7 +162,10 @@ export default {
     switch: (el, ctx) => { ready = null; return ctx.switchHousehold(el.dataset.id); },
     async signOut() {
       ready = null;
+      // Darstellung gehört zum Gerät, nicht zur Anmeldung: bleibt erhalten
+      const theme = store.theme();
       store.clearAll();
+      store.setTheme(theme);
       await auth.signOut();
     }
   },
