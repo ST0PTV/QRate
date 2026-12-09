@@ -1,7 +1,7 @@
 // Offline-Cache für die App-Hülle. Daten von Supabase (anderer Ursprung) gehen nie durch den Cache.
 // Neue Datei → hier eintragen und CACHE_VERSION erhöhen (npm run check prüft das).
-const CACHE_VERSION = 'qr-0.2.0-16';
-// Inhalt: 0
+const CACHE_VERSION = 'qr-0.2.0-17';
+// Inhalt: d339c2431e2df5c1
 const PRECACHE = [
   './',
   'index.html',
