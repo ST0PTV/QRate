@@ -100,7 +100,7 @@ test('Garantie: Jahre addieren (auch 29.02.), Zustand', () => {
 });
 
 // ---------- ZIP und Inventarliste ----------
-import { crc32, makeZip } from '../js/core/zip.js';
+import { crc32, makeZip, safeName } from '../js/core/zip.js';
 import { inventoryCsv, filePaths, backupZip } from '../js/core/backup.js';
 
 test('ZIP: CRC32, Aufbau, Namen in UTF-8', async () => {
@@ -142,4 +142,27 @@ test('ZIP-Sicherung: fehlende Fotos werden aufgelistet', async () => {
   assert.deepEqual(steps, ['1/2', '2/2']);
   const text = new TextDecoder().decode(new Uint8Array(await r.blob.arrayBuffer()));
   assert.ok(text.includes('fehlende-fotos.txt') && text.includes('fotos/h/k/1.jpg') && text.includes('"schemaVersion": 9'));
+});
+
+test('ZIP: Namen ohne Ausbruch aus dem Zielordner', async () => {
+  assert.equal(safeName('fotos/h/k/1.jpg'), 'fotos/h/k/1.jpg');
+  assert.equal(safeName('fotos/../../etc/passwd'), 'fotos/etc/passwd');
+  assert.equal(safeName('/abs\\win\\..\\x.jpg'), 'abs/win/x.jpg');
+  assert.equal(safeName('fotos/./a\u0000b.jpg'), 'fotos/ab.jpg');
+  assert.throws(() => safeName('../..'), /bad_request/);
+  const zip = new Uint8Array(await (await makeZip([{ name: 'fotos/../x.txt', data: 'a' }])).arrayBuffer());
+  assert.equal(new TextDecoder().decode(zip.subarray(30, 30 + 11)), 'fotos/x.txt');
+});
+
+test('ZIP: zu viele Dateien geben einen klaren Fehler', async () => {
+  const files = Array.from({ length: 65536 }, (_, i) => ({ name: `f${i}`, data: '' }));
+  await assert.rejects(makeZip(files), /zip_too_many/);
+});
+
+test('ZIP-Sicherung: Foto wird nach einem Fehler einmal neu geladen', async () => {
+  const data = { boxes: [], items: [], box_photos: [{ path: 'h/k/1.jpg' }] };
+  let calls = 0;
+  const load = async () => { if (++calls === 1) throw new Error('Failed to fetch'); return new Blob([new Uint8Array([7])]); };
+  const r = await backupZip(data, 'Test', load);
+  assert.deepEqual([r.photos, r.missing, calls], [1, 0, 2]);
 });
