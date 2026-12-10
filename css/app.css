@@ -24,12 +24,17 @@
   --good: #4FD1AE;            /* Etikett belegt */
   --warn: #FF9F0A;
   --danger: #FF453A;
+  /* Plaketten der Haushalt-Liste (wie The Tracker: Farbe 16 % als Fläche, Symbol farbig) */
+  --c-purple: #C69CF4;
+  --c-indigo: #9AA4FF;
+  --c-grey: #AEB4C0;
   --label-bg: #FFFFFF;
   --label-ink: #000000;
   /* Maße */
   --radius: 12px;
   --tap: 50px;
   --tap-s: 44px;
+  --field: 44px;              /* Eingabefelder (iOS-Maß, Design-System Regel 9) */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --tabbar-h: 58px;
@@ -58,6 +63,9 @@
   --good: #0E7F64;
   --warn: #B25000;
   --danger: #D70015;
+  --c-purple: #7F3DBF;
+  --c-indigo: #4A54C9;
+  --c-grey: #5B6478;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
@@ -79,6 +87,9 @@
     --good: #0E7F64;
     --warn: #B25000;
     --danger: #D70015;
+    --c-purple: #7F3DBF;
+    --c-indigo: #4A54C9;
+    --c-grey: #5B6478;
   }
 }
 
@@ -160,7 +171,7 @@ code, .mono { font-family: var(--mono); font-size: .9em; }
 .field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px 10px; }
 /* Felder einer Reihe fluchten unten, auch wenn ein Label zweizeilig umbricht */
 .field-row .field { justify-content: flex-end; }
-.input { width: 100%; min-width: 0; min-height: var(--tap); background: var(--fill); border: 1px solid transparent; border-radius: 12px; padding: 10px 14px; color: var(--text); font-size: 17px; }
+.input { width: 100%; min-width: 0; min-height: var(--field); background: var(--fill); border: 1px solid transparent; border-radius: 12px; padding: 7px 14px; color: var(--text); font-size: 17px; }
 .input:focus { border-color: var(--accent); outline: none; }
 .input::placeholder { color: var(--faint); }
 /* Datumsfeld auf dem iPhone: Wert links und senkrecht mittig, Feld ragt nicht aus der Karte (aus The Tracker, dort auf dem iPhone geprüft) */
@@ -432,3 +443,37 @@ h1, h2, h3, .card-title { text-wrap: balance; }
   content: ''; position: absolute;
   inset: min(0px, calc((100% - 44px) / 2)) min(0px, calc((100% - 44px) / 2));
 }
+
+/* Haushalt als gruppierte Liste (Muster aus The Tracker: Abschnittstitel, Liste, graue Fußnote) */
+.cfg-sec { margin: 22px 4px 7px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.cfg-sec:first-child { margin-top: 4px; }
+.cfg-list { background: var(--surface); border-radius: var(--radius); overflow: hidden; }
+.cfg-list + .cfg-list { margin-top: 22px; }
+.cfg-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 8px 14px; border: 0; background: none;
+  color: var(--text); font: inherit; text-align: left; text-decoration: none; }
+button.cfg-row { cursor: pointer; }
+.cfg-row + .cfg-row::before, .cfg-pad + .cfg-row::before, .cfg-row + .cfg-pad::before { content: ''; position: absolute; top: 0; left: 14px; right: 0; border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
+.cfg-row.has-b + .cfg-row.has-b::before { left: 56px; }
+.cfg-row > .t { flex: 1; min-width: 0; }
+.cfg-row > .t b { display: block; font-weight: 400; font-size: 17px; line-height: 1.3; }
+.cfg-row > .t small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; line-height: 1.3; }
+.cfg-val { flex: none; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 17px; }
+.cfg-chev { display: inline-flex; color: var(--faint); }
+.cfg-chev .ic { width: 15px; height: 15px; stroke-width: 2.2; }
+.cfg-badge { width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); }
+.cfg-badge .ic { width: 17px; height: 17px; }
+.cfg-badge.avatar { border-radius: 50%; background: var(--fill); color: var(--text); font-size: 14px; }
+.k-acc { --c: var(--text); } .k-blue { --c: var(--free); } .k-green { --c: var(--good); } .k-orange { --c: var(--warn); }
+.k-purple { --c: var(--c-purple); } .k-indigo { --c: var(--c-indigo); } .k-grey { --c: var(--c-grey); }
+.cfg-action { justify-content: center; }
+.cfg-action > .t { text-align: center; }
+.cfg-action > .t b { color: var(--accent); font-weight: 500; }
+.cfg-action.danger > .t b { color: var(--danger); }
+.cfg-note { margin: 7px 4px 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.cfg-pad { position: relative; padding: 12px 14px; }
+.cfg-pad > * + * { margin-top: 10px; }
+.cfg-segrow { flex-direction: column; align-items: stretch; gap: 8px; padding-bottom: 12px; }
+.cfg-row .meter { margin-top: 7px; height: 6px; }
+.cfg-sub { padding-left: 56px; }
+.cfg-sub > .t b { font-size: 15px; }
+.danger-text { color: var(--danger); }
