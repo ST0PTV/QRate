@@ -1,5 +1,5 @@
 // Anmelde-Schranke: Einrichtung fehlt, Login per E-Mail-Code, Haushalt gründen oder beitreten, Warten auf Bestätigung.
-import { auth, createHousehold, acceptInvite } from '../core/api.js';
+import { auth, createHousehold, acceptInvite, leaveHousehold } from '../core/api.js';
 import { store } from '../core/store.js';
 import { esc, icon, toast } from '../core/ui.js';
 import { restoreHtml, restoreForm } from './restore.js';
@@ -133,6 +133,8 @@ export const onboardingView = {
 };
 
 // ---------- Warten auf Bestätigung ----------
+let armedWithdraw = false; // Zurückziehen wartet auf Bestätigung
+
 export const pendingView = {
   id: 'pending',
   render(ctx) {
@@ -142,11 +144,20 @@ export const pendingView = {
       <h2>Fast geschafft</h2>
       <p class="muted">Deine Anfrage für <strong>${names}</strong> wartet auf die Bestätigung durch einen Admin.</p>
       <button class="btn primary" data-act="refresh">Erneut prüfen</button>
+      <button class="btn" data-act="withdraw">${armedWithdraw ? 'Wirklich zurückziehen?' : 'Anfrage zurückziehen'}</button>
       <button class="btn ghost" data-act="signOut">Abmelden</button>
     </div>`;
   },
   actions: {
     refresh: (_, ctx) => ctx.reloadSession(),
+    // Ohne diesen Weg säße man fest, wenn niemand bestätigt: weder gründen noch einspielen ginge
+    async withdraw(_, ctx) {
+      if (!armedWithdraw) { armedWithdraw = true; await ctx.rerender(); return; }
+      armedWithdraw = false;
+      for (const m of ctx.app.memberships) if (m.status === 'pending') await leaveHousehold(m.household_id);
+      toast('Anfrage zurückgezogen');
+      await ctx.reloadSession();
+    },
     signOut: () => auth.signOut()
   }
 };

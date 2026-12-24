@@ -2,6 +2,9 @@
 // Die Datenbank legt alles an (import_household, 0011_import.sql); Fotos und Belege lädt diese Datei danach hoch.
 // api wird übergeben (Supabase oder Testumgebung), damit sich der Ablauf ohne Netz prüfen lässt.
 import { readZip, safeName } from './zip.js';
+import { SCHEMA_VERSION } from './backup.js';
+
+const TABLES = ['labels', 'boxes', 'items', 'events', 'box_photos', 'item_photos', 'purchases', 'borrowers', 'lendings'];
 
 const isZip = async file => {
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
@@ -23,6 +26,10 @@ export async function readBackup(file) {
   let backup;
   try { backup = JSON.parse(text); } catch { throw new Error('bad_backup'); }
   if (backup?.app !== 'qrate' || !Array.isArray(backup.data?.boxes)) throw new Error('bad_backup');
+  if (backup.schemaVersion > SCHEMA_VERSION) throw new Error('backup_newer');
+  // Vor dem Anlegen prüfen: Ein Fehler danach ließe einen halben Haushalt zurück
+  const isRow = r => r !== null && typeof r === 'object';
+  if (TABLES.some(t => backup.data[t] != null && !(Array.isArray(backup.data[t]) && backup.data[t].every(isRow)))) throw new Error('bad_backup');
   return { backup, files };
 }
 

@@ -399,6 +399,39 @@ try {
   await page.getByText('Fast geschafft').waitFor();
   await shot(page, 'wartet');
 
+  // Anfrage zurückziehen, dann die Sicherung von Alex als eigenen Haushalt einspielen (Etiketten gehören weiter Alex)
+  await page.getByRole('button', { name: 'Anfrage zurückziehen' }).click();
+  await page.getByRole('button', { name: 'Wirklich zurückziehen?' }).click();
+  await page.getByRole('heading', { name: 'Haushalt gründen' }).waitFor();
+  const restore = async name => {
+    await page.locator('#restoreFile').setInputFiles({ name: 'sicherung.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+    await page.fill('#restoreName', name);
+    await page.fill('#restoreMe', 'Sam');
+    await page.getByRole('button', { name: 'Einspielen', exact: true }).click();
+    await page.locator('#toast', { hasText: 'schon vergeben' }).waitFor();
+  };
+  await restore('Kopie eins');
+  await page.locator('.tree .row-title', { hasText: 'Weihnachtsdeko' }).waitFor();
+  await page.locator('.tabs [data-tab="house"]').click();
+  await page.getByRole('button', { name: 'Einladung erzeugen' }).click();
+  await page.locator('.invite-qr svg').waitFor();
+  // Zweiter Haushalt: Die offene Einladung des ersten darf dort nicht mehr stehen
+  await page.getByRole('button', { name: /Sicherung einspielen/ }).click();
+  await restore('Kopie zwei');
+  await page.getByRole('button', { name: /Wechseln zu „Kopie eins“/ }).waitFor();
+  check(await page.locator('.invite').count() === 0, 'Einladung des vorigen Haushalts verschwindet nach dem Wechsel');
+  // Austreten: Rückfrage warnt das einzige Mitglied und gilt nicht mehr, wenn man die Seite verlässt
+  await page.getByRole('button', { name: 'Haushalt verlassen' }).click();
+  await page.getByText('Du bist das einzige Mitglied').waitFor();
+  await shot(page, 'austreten-allein');
+  await page.locator('.tabs [data-tab="home"]').click();
+  await page.locator('.summary').waitFor();
+  await page.locator('.tabs [data-tab="house"]').click();
+  await page.getByRole('button', { name: 'Haushalt verlassen' }).click();
+  await page.getByRole('button', { name: 'Wirklich austreten?' }).click();
+  await page.locator('#toast', { hasText: 'Haushalt verlassen' }).waitFor();
+  check(await until(async () => (await page.locator('#title').innerText()) === 'Kopie eins'), 'Nach dem Austreten geht es im anderen Haushalt weiter');
+
   // ---------- Fremd: fremdes Etikett ----------
   console.log('Fremd');
   page = await newPage('fremd', `&k=${c.k[0]}`);

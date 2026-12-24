@@ -209,3 +209,46 @@ test('restoreBackup: legt an, lädt Fotos, Beleg und Gegenstandsfoto zur neuen I
     ['receipt', 'H'], ['buy', 'K', 'H/receipts/neu.jpg']]);
   await assert.rejects(readBackup(new Blob(['{"app":"anders"}'])), /bad_backup/);
 });
+
+test('Einspielen: neuere Version, kaputte Tabellen und beschädigte ZIP geben klare Fehler', async () => {
+  const file = o => new Blob([JSON.stringify({ app: 'qrate', schemaVersion: 9, data: { boxes: [] }, ...o })]);
+  assert.equal((await readBackup(file())).files.size, 0);
+  await assert.rejects(readBackup(file({ schemaVersion: 99 })), /backup_newer/);
+  // Fotos prüft die Datenbank nicht: ein Fehler fiele erst auf, wenn der Haushalt schon angelegt ist
+  await assert.rejects(readBackup(file({ data: { boxes: [], box_photos: {} } })), /bad_backup/);
+  await assert.rejects(readBackup(file({ data: { boxes: [], item_photos: [null] } })), /bad_backup/);
+
+  const zip = new Uint8Array(await (await makeZip([{ name: 'sicherung.json', data: '{}' }, { name: 'fotos/a.jpg', data: new Uint8Array(50).fill(7) }])).arrayBuffer());
+  const changed = fn => { const z = zip.slice(); fn(z, new DataView(z.buffer)); return new Blob([z]); };
+  // Verzeichnis zeigt ins Leere oder zählt zu viele Einträge
+  await assert.rejects(readZip(changed((z, v) => v.setUint32(z.length - 6, 99999, true))), /bad_backup/);
+  await assert.rejects(readZip(changed((z, v) => v.setUint16(z.length - 12, 9, true))), /bad_backup/);
+  // Ein gekipptes Byte im Foto: das Foto fehlt, der Rest bleibt lesbar
+  const files = await readZip(changed(z => { z[z.indexOf(7, 60) + 20] = 9; }));
+  assert.deepEqual([...files.keys()], ['sicherung.json']);
+});
+
+test('Abmelden: erst der Server, dann der lokale Speicher; nur dieses Gerät; Darstellung bleibt', async () => {
+  const mem = new Map([['qr_auth', '"sitzung"'], ['qr_theme', '"dark"'], ['qr_cache', '{}'], ['tt_fremd', '1']]);
+  const old = { window: globalThis.window, localStorage: globalThis.localStorage };
+  // Object.keys(localStorage) muss die Schlüssel liefern, darum ein Proxy
+  const localStorage = new Proxy({}, {
+    get: (_, k) => ({ getItem: x => mem.get(x) ?? null, setItem: (x, v) => mem.set(x, v), removeItem: x => mem.delete(x) })[k],
+    ownKeys: () => [...mem.keys()],
+    getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true })
+  });
+  const calls = [];
+  const signOut = async o => { calls.push([o?.scope, mem.has('qr_auth')]); return { error: new Error('Failed to fetch') }; };
+  Object.defineProperty(globalThis, 'localStorage', { value: localStorage, configurable: true, writable: true });
+  globalThis.window = { supabase: { createClient: () => ({ auth: { signOut } }) } };
+  try {
+    (await import('../js/core/api.js')).initApi();
+    const { default: household } = await import('../js/features/household.js');
+    await household.actions.signOut(); // auch ohne Netz kein Fehler
+    assert.deepEqual(calls, [['local', true]]);
+    assert.deepEqual([...mem.keys()].sort(), ['qr_theme', 'tt_fremd']);
+  } finally {
+    globalThis.window = old.window;
+    Object.defineProperty(globalThis, 'localStorage', { value: old.localStorage, configurable: true, writable: true });
+  }
+});

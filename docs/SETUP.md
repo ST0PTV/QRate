@@ -19,6 +19,11 @@ Im Projekt unter **SQL Editor** nacheinander den Inhalt dieser Dateien einfügen
 5. `supabase/migrations/0005_things.sql` – neutrale Etiketten, Typen, Dinge ineinander (übernimmt bestehende Orte)
 6. `supabase/migrations/0006_lending.sql` – Ausleihen mit Personen und Erinnerung
 7. `supabase/migrations/0007_lending_privacy.sql` – gelöschte Personen verschwinden auch aus dem Verlauf; Rückgaben lassen sich nicht wieder öffnen
+8. `supabase/migrations/0008_storage_limits.sql` – Speichergrenzen für Fotos
+9. `supabase/migrations/0009_check_purchase.sql` – Prüfen, Kauf und Garantie mit Beleg
+10. `supabase/migrations/0010_roles_relabel.sql` – Admin ernennen, austreten, neues Etikett
+11. `supabase/migrations/0011_import.sql` – Sicherung einspielen
+12. `supabase/migrations/0012_review_fixes.sql` – immer ein Admin, Einladungen, robusteres Einspielen
 
 Alle müssen ohne Fehler durchlaufen, in dieser Reihenfolge. 0005 entfernt nach dem Umkopieren die alte Tabelle der Orte; Supabase warnt deshalb vor dem Ausführen. Am sichersten läuft eine Datei zwischen `begin;` und `commit;`. Spätere Änderungen kommen als neue Dateien dazu und werden genauso ausgeführt.
 
