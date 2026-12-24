@@ -18,6 +18,15 @@ let restoring = false;   // Formular „Sicherung einspielen“ offen
 const ROLE = { admin: 'Admin', member: 'Mitglied', guest: 'Gast' };
 const THEMES = [['system', 'System'], ['dark', 'Dunkel'], ['light', 'Hell']];
 let openMember = null;  // Mitglied, dessen Aktionen offen sind
+let stateOf = null;     // Haushalt, zu dem der Zustand oben gehört
+
+// Nach einem Wechsel nichts aus dem vorigen Haushalt zeigen (Einladung, fertige Sicherung, offene Rückfragen)
+function resetFor(household) {
+  if (stateOf === household) return;
+  stateOf = household;
+  invite = armed = armedPerson = openMember = ready = null;
+  renaming = armedLeave = restoring = false;
+}
 
 // Bausteine der gruppierten Liste (Muster aus The Tracker)
 const t = (title, sub = '') => `<span class="t"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>`;
@@ -31,6 +40,7 @@ export default {
   tab: 'house',
   async render(ctx) {
     const { app } = ctx;
+    resetFor(app.household);
     const hhName = app.membership.households?.name ?? 'Haushalt';
     ctx.setTitle(hhName, `${ROLE[app.membership.role]} · ${app.membership.display_name}`);
     const [list, people, space] = await Promise.all([members(app.household), borrowers(app.household).catch(() => []),
@@ -110,8 +120,10 @@ export default {
         <button type="button" class="cfg-row cfg-action danger" data-act="leave">${t(armedLeave ? 'Wirklich austreten?' : 'Haushalt verlassen')}</button>
         <button type="button" class="cfg-row cfg-action" data-act="signOut">${t('Abmelden')}</button>
       </div>
-      <p class="cfg-note">${armedLeave ? 'Du siehst danach nichts mehr aus diesem Haushalt. Zurück geht es nur mit einer neuen Einladung. ' : ''}Angemeldet mit ${esc(app.user.email)}</p>`;
+      <p class="cfg-note">${!armedLeave ? '' : list.length === 1 ? 'Du bist das einzige Mitglied: Danach kommt niemand mehr an diesen Haushalt. Zurück geht es nur über eine Sicherung, also vorher eine herunterladen. ' : 'Du siehst danach nichts mehr aus diesem Haushalt. Zurück geht es nur mit einer neuen Einladung. '}Angemeldet mit ${esc(app.user.email)}</p>`;
   },
+  // Rückfragen („Wirklich?“) gelten nur, solange die Seite offen ist
+  leave() { armed = armedPerson = null; armedLeave = false; },
   actions: {
     async deletePerson(el, ctx) {
       if (armedPerson !== el.dataset.id) { armedPerson = el.dataset.id; await ctx.rerender(); return; }
@@ -141,6 +153,11 @@ export default {
       await leaveHousehold(ctx.app.household);
       store.setHousehold(null);
       store.clearCache();
+      // Begonnenes Verschieben, Einräumen oder Prüfen gehört zum verlassenen Haushalt
+      store.setMoving(null);
+      store.setStow(null);
+      store.setCheckRound(null);
+      store.setLastPlace(null);
       toast('Haushalt verlassen');
       await ctx.reloadSession();
     },
@@ -199,10 +216,12 @@ export default {
     async signOut() {
       ready = null;
       // Darstellung gehört zum Gerät, nicht zur Anmeldung: bleibt erhalten
+      // Erst abmelden: Danach ist die Sitzung gelöscht und der Server erführe nichts davon
       const theme = store.theme();
-      store.clearAll();
-      store.setTheme(theme);
-      await auth.signOut();
+      try { await auth.signOut(); } finally {
+        store.clearAll();
+        store.setTheme(theme);
+      }
     }
   },
   forms: {

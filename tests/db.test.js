@@ -621,3 +621,88 @@ test('Einspielen in ein leeres Projekt: Etiketten behalten ihren Code', async ()
   await as(db, neu, ({ rpc }) => rpc('change_type', { p_id: r.box.id, p_type: 'room' }));
   await rejects(as(db, neu, ({ q }) => q(`insert into public.lendings (box_id, borrower_id) values ($1, $2)`, [r.box.id, p.id])), 'not_lendable');
 });
+
+// ---------- 0012: zweites Code-Review ----------
+// Die Sperre gegen gleichzeitige Änderungen lässt sich hier nicht prüfen: PGlite hat nur eine Verbindung.
+
+const importAs = (user, data, name = 'Zurück', me = 'Neu') => as(db, user, async ({ rpc }) =>
+  (await rpc('import_household', { p_data: data, p_name: name, p_display_name: me }))[0].import_household);
+const inviteFor = (user, h) => as(db, user, async ({ rpc }) => (await rpc('create_invite', { p_household: h }))[0].create_invite.token);
+const acceptAs = (user, token) => as(db, user, ({ rpc }) => rpc('accept_invite', { p_token: token, p_display_name: 'Gast' }));
+
+test('Einladung gilt nur, solange die Person dahinter Admin ist', async () => {
+  const { h, chef, mit, chefId, mitId } = await smallHousehold();
+  const gast = await createUser(db);
+  const alt = await inviteFor(chef, h);
+  const setRole = (u, m, r) => as(db, u, ({ rpc }) => rpc('set_member_role', { p_member: m, p_role: r }));
+  await setRole(chef, mitId, 'admin');
+  await setRole(mit, chefId, 'member');
+  await rejects(acceptAs(gast, alt), 'invite_invalid');
+  await acceptAs(gast, await inviteFor(mit, h));
+
+  // Verlassener Haushalt: niemand könnte mehr bestätigen
+  const solo = await createUser(db);
+  const h2 = await as(db, solo, async ({ rpc }) => (await rpc('create_household', { p_name: 'Solo', p_display_name: 'Solo' }))[0].create_household);
+  const token = await inviteFor(solo, h2);
+  await as(db, solo, ({ rpc }) => rpc('leave_household', { p_household: h2 }));
+  await rejects(acceptAs(gast, token), 'invite_invalid');
+});
+
+test('Wartende Anfrage lässt sich zurückziehen', async () => {
+  const { h, chef } = await smallHousehold();
+  const gast = await createUser(db);
+  await acceptAs(gast, await inviteFor(chef, h));
+  await as(db, gast, ({ rpc }) => rpc('leave_household', { p_household: h }));
+  assert.equal((await as(db, gast, ({ q }) => q('select id from public.members'))).length, 0);
+});
+
+test('Einspielen nach dem Austreten: Etiketten kommen mit, aus bewohnten Haushalten nie', async () => {
+  const solo = await createUser(db);
+  const h = await as(db, solo, async ({ rpc }) => (await rpc('create_household', { p_name: 'Solo', p_display_name: 'Solo' }))[0].create_household);
+  const [l] = await as(db, solo, ({ rpc }) => rpc('reserve_labels', { p_household: h, p_kind: 'Q', p_count: 1 }));
+  const kiste = await as(db, solo, async ({ rpc }) => (await rpc('claim_label', { p_code: l.code, p_name: 'Kiste', p_type: 'box' }))[0].claim_label);
+  const data = await exportAs(solo, h);
+  const scan = user => as(db, user, async ({ rpc }) => (await rpc('resolve_label', { p_code: l.code }))[0].resolve_label);
+
+  // Haushalt noch bewohnt: Ein Fremder mit der Datei bekommt das Etikett nicht
+  const dieb = await createUser(db);
+  assert.equal((await importAs(dieb, data)).skipped_labels, 1);
+  assert.equal((await scan(dieb)).status, 'denied');
+  assert.equal((await scan(solo)).box.id, kiste.id);
+
+  await as(db, solo, ({ rpc }) => rpc('leave_household', { p_household: h }));
+  const res = await importAs(solo, data);
+  assert.equal(res.skipped_labels, 0);
+  assert.equal((await scan(solo)).box.id, res.boxes[kiste.id]);
+});
+
+test('Einspielen: kaputte Inhalte melden bad_backup und lassen nichts zurück', async () => {
+  const u = await createUser(db);
+  const b = (o = {}) => ({ id: 'b1', name: 'Kiste', type: 'box', ...o });
+  const code = 'ZZZZZZZ1';
+  const bad = {
+    'ohne Daten': null,
+    'ohne Dinge': {},
+    'Tabelle ist null': { boxes: [b()], items: null },
+    'Tabelle ist Objekt': { boxes: [b()], events: {} },
+    'Ding ohne Name': { boxes: [{ id: 'b1' }] },
+    'Ding ohne ID': { boxes: [{ name: 'Kiste' }] },
+    'unbekannter Typ': { boxes: [b({ type: 'alien' })] },
+    'gleiche ID zweimal': { boxes: [b(), b()] },
+    'ein Etikett an zwei Dingen': { labels: [{ code, kind: 'Q', number: 1 }], boxes: [b({ label_code: code }), b({ id: 'b2', label_code: code })] },
+    'Kreis': { boxes: [b({ parent_id: 'b2' }), b({ id: 'b2', parent_id: 'b1' })] },
+    'kaputtes Datum': { boxes: [b({ created_at: 'gestern abend' })] },
+    'zu viele Etiketten': { boxes: [], labels: Array.from({ length: 20001 }, () => ({})) }
+  };
+  for (const [what, data] of Object.entries(bad)) {
+    await importAs(u, data).then(() => assert.fail(`${what}: ging durch`), e => assert.match(e.message, /bad_backup/, what));
+  }
+  await rejects(importAs(u, { boxes: [b()] }, '  '), 'name_required');
+  assert.equal((await db.query('select count(*)::int n from public.members where user_id = $1', [u])).rows[0].n, 0);
+
+  // Zeilen, deren Ding fehlt, werden ausgelassen und stehen nicht in der Zuordnung
+  const res = await importAs(u, { boxes: [b()], items: [{ id: 'i1', box_id: 'weg', name: 'X' }, { id: 'i2', box_id: 'b1', name: 'Y' }],
+    purchases: [{ id: 'p1', item_id: 'i1' }, { id: 'p2', item_id: 'i2' }] });
+  assert.deepEqual([Object.keys(res.items), Object.keys(res.purchases)], [['i2'], ['p2']]);
+  await rejects(as(db, u, ({ rpc }) => rpc('import_ids', { p_rows: '[]' })), 'permission denied');
+});

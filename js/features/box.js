@@ -864,7 +864,7 @@ export const resolveView = {
       throw e;
     }
     if (p.status === 'signed_out') { store.setPendingCode(code); await ctx.reloadSession(); return; }
-    if (p.status === 'denied') { ctx.setTitle('Kein Zugriff', '', true); return deniedHtml(); }
+    if (p.status === 'denied') { if (cached) store.cache(code, null); ctx.setTitle('Kein Zugriff', '', true); return deniedHtml(); }
     await ctx.useHousehold(p.box?.household_id ?? p.household_id);
     if (p.status === 'free') {
       ctx.setTitle(humanNumber(p.kind, p.number), 'Freies Etikett', true);

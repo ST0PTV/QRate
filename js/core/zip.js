@@ -91,7 +91,17 @@ export async function makeZip(files, now = new Date()) {
 
 // ZIP lesen, nur ungepackte Einträge („stored“, wie makeZip sie schreibt). Ergebnis: Map Name → Blob.
 // Namen laufen durch safeName; gepackte Einträge (z. B. vom Mac neu gepackt) ergeben zip_unsupported.
+// Beschädigte Einträge (falsche Prüfsumme) fehlen im Ergebnis, ein kaputtes Verzeichnis ergibt bad_backup.
 export async function readZip(blob) {
+  try {
+    return await readEntries(blob);
+  } catch (e) {
+    if (e instanceof RangeError) throw new Error('bad_backup'); // Angaben zeigen hinter das Ende der Datei
+    throw e;
+  }
+}
+
+async function readEntries(blob) {
   const tail = new DataView(await blob.slice(Math.max(0, blob.size - 65557)).arrayBuffer());
   let end = -1;
   for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054B50) { end = i; break; }
@@ -105,6 +115,7 @@ export async function readZip(blob) {
   for (let i = 0, p = 0; i < count; i++) {
     if (dir.getUint32(p, true) !== 0x02014B50) throw new Error('bad_backup');
     const method = dir.getUint16(p + 10, true);
+    const crc = dir.getUint32(p + 16, true);
     const len = dir.getUint32(p + 20, true);
     const nameLen = dir.getUint16(p + 28, true);
     const extra = dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true);
@@ -115,7 +126,8 @@ export async function readZip(blob) {
     if (method !== 0) throw new Error('zip_unsupported');
     const local = new DataView(await blob.slice(at, at + 30).arrayBuffer());
     const data = at + 30 + local.getUint16(26, true) + local.getUint16(28, true);
-    out.set(safeName(name), blob.slice(data, data + len));
+    const part = blob.slice(data, data + len);
+    if (part.size === len && crc32(new Uint8Array(await part.arrayBuffer())) === crc) out.set(safeName(name), part);
   }
   return out;
 }

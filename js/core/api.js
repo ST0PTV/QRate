@@ -28,7 +28,8 @@ export const auth = {
   },
   sendCode: (email, redirectTo) => run(sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo, shouldCreateUser: true } })),
   verifyCode: (email, token) => run(sb.auth.verifyOtp({ email, token, type: 'email' })),
-  signOut: () => run(sb.auth.signOut())
+  // Nur dieses Gerät abmelden. Ohne Netz ist die Sitzung hier trotzdem weg, darum kein Fehler.
+  async signOut() { await sb.auth.signOut({ scope: 'local' }); }
 };
 
 // ---------- Haushalt ----------

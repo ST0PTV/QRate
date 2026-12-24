@@ -26,7 +26,7 @@ export async function restoreForm(f, ctx) {
   const label = btn.textContent;
   toast('Sicherung wird gelesen …');
   const read = await readBackup(file);
-  const name = f.querySelector('#restoreName').value.trim() || read.backup.household || 'Haushalt';
+  const name = f.querySelector('#restoreName').value.trim() || String(read.backup.household ?? '').trim() || 'Haushalt';
   try {
     const r = await restoreBackup(api, read, name.slice(0, 80), f.querySelector('#restoreMe').value.trim(),
       (i, n) => { btn.textContent = `Fotos ${i} von ${n} …`; });
